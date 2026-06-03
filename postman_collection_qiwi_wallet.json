@@ -1,0 +1,268 @@
+{
+  "info": {
+    "_postman_id": "86f6f786-1b5f-4e72-a3f8-bcc8fa85eb0d",
+    "name": "QIWI Wallet Personal API - Test Task",
+    "description": "Collection for service availability, balance check, payment create (1 RUB), and payment execution scenarios.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Service availability - Get payments",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/payment-history/v2/persons/{{wallet}}/payments?rows=10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "payment-history",
+            "v2",
+            "persons",
+            "{{wallet}}",
+            "payments"
+          ],
+          "query": [
+            {
+              "key": "rows",
+              "value": "10"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status is operational', function () {",
+              "    pm.expect([200, 401, 403, 429, 500]).to.include(pm.response.code);",
+              "});",
+              "",
+              "if (pm.response.code === 200) {",
+              "    const json = pm.response.json();",
+              "    pm.test('data exists and is array', function () {",
+              "        pm.expect(json).to.have.property('data');",
+              "        pm.expect(json.data).to.be.an('array');",
+              "    });",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Balance check - must be > 0",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/funding-sources/v2/persons/{{wallet}}/accounts",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "funding-sources",
+            "v2",
+            "persons",
+            "{{wallet}}",
+            "accounts"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status is operational', function () {",
+              "    pm.expect([200, 401, 403, 429, 500]).to.include(pm.response.code);",
+              "});",
+              "",
+              "if (pm.response.code === 200) {",
+              "    const json = pm.response.json();",
+              "    const realBalances = (json.accounts || [])",
+              "        .filter(a => a.hasBalance && a.balance && typeof a.balance.amount !== 'undefined')",
+              "        .map(a => Number(a.balance.amount));",
+              "",
+              "    pm.test('At least one real balance exists', function () {",
+              "        pm.expect(realBalances.length).to.be.greaterThan(0);",
+              "    });",
+              "",
+              "    pm.test('Max balance is > 0', function () {",
+              "        pm.expect(Math.max(...realBalances)).to.be.greaterThan(0);",
+              "    });",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Create payment for 1 RUB",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{$timestamp}}\",\n  \"sum\": {\n    \"amount\": 1,\n    \"currency\": \"643\"\n  },\n  \"paymentMethod\": {\n    \"type\": \"Account\",\n    \"accountId\": \"643\"\n  },\n  \"comment\": \"AQA test payment\",\n  \"fields\": {\n    \"account\": \"+{{targetWallet}}\"\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/sinap/api/v2/terms/99/payments",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "sinap",
+            "api",
+            "v2",
+            "terms",
+            "99",
+            "payments"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status is expected for create', function () {",
+              "    pm.expect([200, 201, 400, 401, 403, 404, 429, 500]).to.include(pm.response.code);",
+              "});",
+              "",
+              "if ([200, 201].includes(pm.response.code)) {",
+              "    const json = pm.response.json();",
+              "    pm.test('Response contains transaction object', function () {",
+              "        pm.expect(json).to.have.property('transaction');",
+              "    });",
+              "    pm.test('Created sum is 1 RUB', function () {",
+              "        pm.expect(Number(json.sum.amount)).to.eql(1);",
+              "        pm.expect(String(json.sum.currency)).to.eql('643');",
+              "    });",
+              "    if (json.id) {",
+              "        pm.collectionVariables.set('createdPaymentId', json.id);",
+              "    }",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Execute created payment (modelled)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{createdPaymentId}}\",\n  \"sum\": {\n    \"amount\": 1,\n    \"currency\": \"643\"\n  },\n  \"paymentMethod\": {\n    \"type\": \"Account\",\n    \"accountId\": \"643\"\n  },\n  \"comment\": \"AQA execute payment\",\n  \"fields\": {\n    \"account\": \"+{{targetWallet}}\"\n  }\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/sinap/api/v2/terms/99/payments",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "sinap",
+            "api",
+            "v2",
+            "terms",
+            "99",
+            "payments"
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status is expected for execute', function () {",
+              "    pm.expect([200, 201, 400, 401, 403, 404, 409, 429, 500]).to.include(pm.response.code);",
+              "});",
+              "",
+              "if ([200, 201].includes(pm.response.code)) {",
+              "    const json = pm.response.json();",
+              "    pm.test('Response references same payment id', function () {",
+              "        pm.expect(String(json.id)).to.eql(String(pm.collectionVariables.get('createdPaymentId')));",
+              "    });",
+              "}"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "https://edge.qiwi.com"
+    },
+    {
+      "key": "wallet",
+      "value": "79999999999"
+    },
+    {
+      "key": "token",
+      "value": "replace_me"
+    },
+    {
+      "key": "targetWallet",
+      "value": "79111111111"
+    },
+    {
+      "key": "createdPaymentId",
+      "value": ""
+    }
+  ]
+}

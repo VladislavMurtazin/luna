@@ -1,0 +1,6 @@
+pytest
+playwright
+python-dotenv
+jsonschema
+allure-pytest
+pydantic
